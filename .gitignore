@@ -1,0 +1,10 @@
+.DS_Store
+
+# Локальные бэкапы данных
+project-tracker-*.json
+
+# Личные заметки с внутренним планом и database password
+deployment-plan.md
+
+# Конфиги IDE/Claude Code
+.claude/
