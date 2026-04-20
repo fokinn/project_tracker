@@ -865,6 +865,23 @@
     color: var(--accent);
     min-height: 14px;
   }
+  .auth-hint {
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 10px;
+    line-height: 1.5;
+  }
+  .auth-sent {
+    margin-top: 18px;
+    padding: 14px 16px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-soft);
+    border-radius: 4px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .auth-sent.hidden { display: none; }
+  .auth-actions.hidden { display: none; }
   .net-banner {
     position: fixed;
     top: 0; left: 0; right: 0;
@@ -884,14 +901,17 @@
 <div id="auth-overlay" class="auth-overlay">
   <form id="auth-form" class="auth-card" autocomplete="on">
     <h2>Вход</h2>
+    <p class="auth-hint">Введи email — пришлю ссылку для входа. Первый раз ссылка создаёт аккаунт.</p>
     <label for="auth-email">Email</label>
     <input type="email" id="auth-email" autocomplete="username" required>
-    <label for="auth-password">Пароль</label>
-    <input type="password" id="auth-password" autocomplete="current-password" required>
-    <div class="auth-actions">
-      <button type="submit" class="btn-primary">Войти</button>
+    <div id="auth-actions" class="auth-actions">
+      <button type="submit" class="btn-primary">Отправить ссылку</button>
     </div>
     <div id="auth-error" class="auth-error"></div>
+    <div id="auth-sent" class="auth-sent hidden">
+      Письмо ушло на <strong id="auth-sent-email"></strong>.<br>
+      Открой его и тыкни ссылку — вернёшься сюда залогиненным.
+    </div>
   </form>
 </div>
 
@@ -1817,6 +1837,9 @@
   const authOverlay = document.getElementById('auth-overlay');
   const authForm = document.getElementById('auth-form');
   const authError = document.getElementById('auth-error');
+  const authActions = document.getElementById('auth-actions');
+  const authSent = document.getElementById('auth-sent');
+  const authSentEmail = document.getElementById('auth-sent-email');
 
   function showApp() { authOverlay.classList.add('hidden'); }
   function showLogin() { authOverlay.classList.remove('hidden'); }
@@ -1825,13 +1848,18 @@
     e.preventDefault();
     authError.textContent = '';
     const email = document.getElementById('auth-email').value.trim();
-    const password = document.getElementById('auth-password').value;
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (!email) return;
+    const { error } = await sb.auth.signInWithOtp({
+      email,
+      options: {
+        emailRedirectTo: window.location.origin + window.location.pathname,
+      },
+    });
     if (error) { authError.textContent = error.message; return; }
-    currentUserId = data.user.id;
-    document.getElementById('auth-password').value = '';
-    showApp();
-    await bootstrapApp();
+    authSentEmail.textContent = email;
+    authSent.classList.remove('hidden');
+    authActions.classList.add('hidden');
+    document.getElementById('auth-email').disabled = true;
   });
 
   async function bootstrapApp() {
@@ -1845,13 +1873,33 @@
     updateHeader();
   }
 
+  // Authenticated-state listener: ловит и возврат по magic link, и logout.
+  let booted = false;
+  sb.auth.onAuthStateChange(async (event, session) => {
+    if (session?.user && !booted) {
+      booted = true;
+      currentUserId = session.user.id;
+      showApp();
+      await bootstrapApp();
+    }
+    if (!session && booted) {
+      // logout — на будущее
+      booted = false;
+      currentUserId = null;
+      location.reload();
+    }
+  });
+
   // ---------- Init ----------
   (async () => {
     const { data: { session } } = await sb.auth.getSession();
     if (session) {
-      currentUserId = session.user.id;
-      showApp();
-      await bootstrapApp();
+      if (!booted) {
+        booted = true;
+        currentUserId = session.user.id;
+        showApp();
+        await bootstrapApp();
+      }
     } else {
       showLogin();
     }
